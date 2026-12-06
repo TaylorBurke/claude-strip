@@ -20,7 +20,11 @@ import time
 
 TICK = 0.016
 SETTLE = 0.5  # seconds to keep reporting after the drop
-STATE_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "claude-strip")
+# Under XDG_RUNTIME_DIR only, never /tmp (see scan.py). Hyprland's socket lives there too,
+# so nothing here runs without it.
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", "")
+RUNTIME_DIR = RUNTIME_DIR if os.path.isabs(RUNTIME_DIR) else None   # unset, empty or relative: none
+STATE_DIR = os.path.join(RUNTIME_DIR, "claude-strip") if RUNTIME_DIR else None
 
 
 def request(command):
@@ -89,6 +93,8 @@ def finish(address, tiled):
 
 
 def main(address):
+    if not STATE_DIR:
+        return
     clients = hypr("clients")
     me = next((c for c in clients if c["address"] == address), None)
     if me is None:
@@ -99,8 +105,8 @@ def main(address):
         # Like Hyprland's own drag: the window floats while held, then is re-tiled
         # where it is dropped. The marker lets scan.py re-tile it if this script dies
         # before it can (see recover_drags there).
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(marker_path(address), "w") as f:
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        with open(os.open(marker_path(address), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             f.write(str(os.getpid()))
         dispatch(f'hl.dsp.window.float({{ action = "enable", window = "address:{address}" }})')
         # Floating shrinks a window to a default size; keep the tile's size and place.

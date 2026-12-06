@@ -1,6 +1,6 @@
 {
   "name": "session-strip",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Publishes each Claude Code session's synopsis (project, task, tools running) and id for an on-screen strip",
   "userConfig": {
     "useHaiku": {

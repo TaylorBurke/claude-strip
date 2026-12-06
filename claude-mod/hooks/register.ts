@@ -107,7 +107,8 @@ async function recentActivity($: EngineInterface): Promise<string> {
 }
 
 async function summarize($: EngineInterface): Promise<void> {
-  if (!useHaiku || isSummarizing || recent.length === 0) return
+  // No state file (no XDG_RUNTIME_DIR): nothing could show the title, so don't ask for one.
+  if (!file || !useHaiku || isSummarizing || recent.length === 0) return
   isSummarizing = true
   const before = lastSummaryAt
   try {
@@ -149,7 +150,7 @@ function background(work: Promise<void>): void {
 // `longTaskAfterMs` since the prompt, again every `summaryEveryMs`. Nothing fires without an
 // event: an idle session is left alone.
 async function refreshIfDue($: EngineInterface): Promise<void> {
-  if (isSummarizing || !useHaiku) return
+  if (!file || isSummarizing || !useHaiku) return
   const now = await $.clock.now()
   if (lastSummaryAt < promptAt) await summarize($)
   else if (now - promptAt >= longTaskAfterMs && now - lastSummaryAt >= summaryEveryMs) await summarize($)
@@ -164,14 +165,17 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    const runtime = (await $.env.get('XDG_RUNTIME_DIR')) ?? '/tmp'
+    // The state file holds the working directory and the task text, so it goes only under
+    // XDG_RUNTIME_DIR, which is private to the user. Without one nothing is written (and the
+    // session gets no strip): /tmp is shared, and a file there could be read by other accounts.
+    const runtime = (await $.env.get('XDG_RUNTIME_DIR')) ?? ''
     // sh is a child of the claude process, so $PPID is the pid the strip matches to a window.
     const ppid = await $.process.run(['sh', '-c', 'echo $PPID'])
     pid = Number.parseInt(ppid.stdout.trim(), 10) || 0
     const root = await $.session.root()
     cwd = e.cwd
     project = root.split('/').filter(Boolean).pop() ?? cwd
-    file = pid ? `${runtime}/claude-strip/${pid}.json` : ''
+    file = pid && runtime.startsWith('/') ? `${runtime}/claude-strip/${pid}.json` : ''
     await publish($)
     return started
   })
