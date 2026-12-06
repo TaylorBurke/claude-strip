@@ -74,6 +74,29 @@ class Roundhouse(unittest.TestCase):
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/x"}, clear=True):
             self.assertEqual(scan.roundhouse_dir(), "/run/x/lot-map")
 
+    def test_without_a_runtime_dir_there_is_no_state_and_no_tmp_fallback(self):
+        base = {k: v for k, v in os.environ.items() if k not in ("XDG_RUNTIME_DIR", "LOT_MAP_DIR")}
+        for extra in ({}, {"XDG_RUNTIME_DIR": ""}, {"XDG_RUNTIME_DIR": "relative/dir"}):
+            self._check_no_state({**base, **extra})
+
+    def _check_no_state(self, env):
+        import importlib
+        import io
+        try:
+            with mock.patch.dict(os.environ, env, clear=True):
+                importlib.reload(scan)
+                self.assertIsNone(scan.STATE_DIR)
+                self.assertIsNone(scan.roundhouse_dir())
+                self.assertEqual(scan.roundhouse_shown(), set())
+                with mock.patch.object(scan.glob, "glob", side_effect=AssertionError("looked for state files")):
+                    scan.recover_drags()
+                    out = io.StringIO()
+                    with mock.patch("sys.stdout", out):
+                        scan.main()
+                self.assertEqual(out.getvalue().strip(), "[]")
+        finally:
+            importlib.reload(scan)
+
     def test_map_state(self):
         shown = {"*", "520a9593"}
         self.assertEqual(scan.map_state(True, "520a9593", shown), (True, True))

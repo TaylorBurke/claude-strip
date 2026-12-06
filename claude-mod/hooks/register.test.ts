@@ -7,7 +7,7 @@ const FILE = `/run/user/1000/claude-strip/${PID}.json`
 const SESSION = '520a9593-0cb7-48dc-97da-2d7724564449'
 
 // Stand-ins for the engine's own nouns, so the mod runs against what it would see.
-function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing OTA asset paths', bareText = false, unanswered = false) {
+function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing OTA asset paths', bareText = false, unanswered = false, env: Record<string, string> = { XDG_RUNTIME_DIR: '/run/user/1000' }) {
   const writes: Written[] = []
   let sessionId = SESSION
   let failNext = 0
@@ -16,7 +16,7 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing O
   let transcript: unknown[] = []
   const modelIds: string[] = []
   const clock = mock.clock(on)
-  mock.env(on, { XDG_RUNTIME_DIR: '/run/user/1000' })
+  mock.env(on, env)
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('turn.complete', () => ({ text: '' }) as never)
@@ -50,6 +50,21 @@ test('session.start publishes the project under the claude pid', async ($, on) =
   expect(world.writes[0]?.path).toBe(FILE)
   expect(world.last()).toMatchObject({ pid: PID, project: 'native-cards', phase: 'idle', running: 0 })
 })
+
+for (const [what, env] of [['unset', {}], ['empty', { XDG_RUNTIME_DIR: '' }], ['relative', { XDG_RUNTIME_DIR: 'relative/dir' }]] as const) {
+  test(`with XDG_RUNTIME_DIR ${what} nothing is written anywhere, /tmp included`, async ($, on) => {
+    const world = engine(on, undefined, false, false, env as Record<string, string>)
+    await $.session.start({ cwd: '/home/ww/Work/native-cards', surface: 'terminal', isInteractive: true })
+    await $.prompt.submit({ text: 'a private task' })
+    await $.turn.complete({ reason: 'answer' } as never)
+
+    await world.clock.advance(400_000)
+    await $.turn.complete({ reason: 'answer' } as never)
+
+    expect(world.writes.map(w => w.path)).toEqual([])
+    expect(world.models).toHaveLength(0)
+  })
+}
 
 test('the session id is published, and read again after a /clear changes it', async ($, on) => {
   const world = engine(on)

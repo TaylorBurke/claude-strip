@@ -130,7 +130,11 @@ terminal is not padded. To pad every foot window instead, set
 ## How it works
 
 The mod writes `$XDG_RUNTIME_DIR/claude-strip/<claude-pid>.json` on prompt,
-tool, permission and turn events. The file includes the session's id (`sessionId`), which
+tool, permission and turn events. The file holds the working directory and the task
+text, so it is written only there, in a directory private to you. If
+`XDG_RUNTIME_DIR` is not set, nothing is written and the session has no strip; there
+is no fallback to `/tmp`. Versions before 0.4.1 did fall back: if you ever ran one
+without `XDG_RUNTIME_DIR`, remove what it left with `rm -r /tmp/claude-strip`. The file includes the session's id (`sessionId`), which
 is how roundhouse recognises the session; a `/clear` changes it, so it is read again on
 every write. `scan.py` joins those files with
 `hyprctl clients`, places each session relative to its monitor, and deletes

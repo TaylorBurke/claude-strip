@@ -13,11 +13,19 @@ import re
 import shutil
 import subprocess
 
-STATE_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "claude-strip")
+# Session state lives only under XDG_RUNTIME_DIR, which is private to the user. There is no
+# fallback to /tmp: another account could read what a session wrote there, or plant state
+# files for this one to read. Without a runtime dir there is no state, and no strips.
+RUNTIME_DIR = os.environ.get("XDG_RUNTIME_DIR", "")
+RUNTIME_DIR = RUNTIME_DIR if os.path.isabs(RUNTIME_DIR) else None   # unset, empty or relative: none
+STATE_DIR = os.path.join(RUNTIME_DIR, "claude-strip") if RUNTIME_DIR else None
 CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
 # roundhouse (optional): a window with a live map of a session. It lists the windows it shows here.
 def roundhouse_dir():
-    return os.environ.get("LOT_MAP_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "lot-map")
+    if os.environ.get("LOT_MAP_DIR"):
+        return os.environ["LOT_MAP_DIR"]
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    return os.path.join(runtime, "lot-map") if os.path.isabs(runtime) else None
 
 # Where each terminal keeps its font size, and the size it uses when unset.
 TERMINAL_CONFIGS = {
@@ -95,8 +103,11 @@ def roundhouse_sid(session_id):
 
 def roundhouse_shown():
     """The session ids that have a roundhouse window right now (empty if roundhouse is not running)."""
+    directory = roundhouse_dir()
+    if not directory:
+        return set()
     try:
-        with open(os.path.join(roundhouse_dir(), "windows.json"), encoding="utf-8") as f:
+        with open(os.path.join(directory, "windows.json"), encoding="utf-8") as f:
             entries = json.load(f)["shown"]
         return {e["sid"] for e in entries if isinstance(e, dict) and isinstance(e.get("sid"), str)}
     except (OSError, ValueError, KeyError, TypeError):
@@ -122,6 +133,8 @@ def window_for(pid, clients_by_pid):
 
 def recover_drags():
     """Re-tile windows left floating by a strip drag whose follow.py died (see follow.py)."""
+    if not STATE_DIR:
+        return
     for path in glob.glob(os.path.join(STATE_DIR, "drag-*.pending")):
         try:
             with open(path) as f:
@@ -163,7 +176,7 @@ def floaters_above(win, clients):
 
 def main():
     recover_drags()
-    files = glob.glob(os.path.join(STATE_DIR, "*.json"))
+    files = glob.glob(os.path.join(STATE_DIR, "*.json")) if STATE_DIR else []
     if not files:
         print("[]")
         return
