@@ -4,7 +4,7 @@ type Phase = 'idle' | 'working' | 'waiting' | 'ended'
 
 const MAX_RECENT = 4
 const MAX_PROMPT_CHARS = 300
-const MAX_ANSWER_CHARS = 500
+const MAX_ANSWER_CHARS = 300
 // How much of what the assistant has been doing goes to Haiku: its last few messages, each cut.
 const MAX_ACTIVITY = 4
 const MAX_ACTIVITY_CHARS = 300
@@ -134,13 +134,17 @@ async function summarize($: EngineInterface): Promise<void> {
     if (label && asked === conversation) task = label
   } catch {
     // A failed call must not cost the prompt its title: let the next event try once more.
-    if (before < promptAt && retriedFor !== promptAt) {
+    // A call from before a /clear has no prompt left to retry for.
+    if (asked === conversation && before < promptAt && retriedFor !== promptAt) {
       retriedFor = promptAt
       lastSummaryAt = before
     }
   } finally {
     isSummarizing = false
   }
+  // Begun before a /clear: its answer was dropped, and while it ran it held off the new
+  // conversation's own title, so ask for that now.
+  if (asked !== conversation) return refreshIfDue($)
   await publish($)
 }
 
@@ -235,7 +239,8 @@ export const register: Register = (on, options) => {
       phase = 'ended'
       await publish($)
     } else {
-      // A /clear starts a new conversation in the same process: the next prompt names it.
+      // A /clear starts a new conversation in the same process. Its strip hides, as a new
+      // session's does, until the next prompt names it.
       conversation += 1
       task = ''
       recent = []
@@ -243,6 +248,11 @@ export const register: Register = (on, options) => {
       promptAt = 0
       lastSummaryAt = -1
       retriedFor = -1
+      phase = 'idle'
+      running = 0
+      turns = 0
+      contextPct = -1
+      await publish($)
     }
     return next(e)
   })

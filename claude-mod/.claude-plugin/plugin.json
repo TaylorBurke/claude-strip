@@ -6,7 +6,7 @@
     "haikuTitles": {
       "type": "boolean",
       "title": "Summarize the task with Haiku (sends session text to Anthropic)",
-      "description": "Off by default. When on, the title is written by Anthropic's Haiku model, through this session's own Claude Code client. Each call sends the project name, your last 4 prompts, Claude's last 4 messages and the tools it used with their one-line descriptions (each cut short). One call per prompt, plus one every few minutes on a long task; about $0.001 each. Off: the title is your first prompt, truncated, and the mod makes no model call.",
+      "description": "Off by default. When on, the title is written by Anthropic's Haiku model, through this session's own Claude Code client. Each call sends the project name, the current title, your last 4 prompts, Claude's last 4 messages and the tools it used with their one-line descriptions (each cut short). One call per prompt, plus one every few minutes on a long task; about $0.001 each. Off: the title is your first prompt, truncated, and the mod makes no model call.",
       "default": false
     },
     "longTaskAfterMinutes": {

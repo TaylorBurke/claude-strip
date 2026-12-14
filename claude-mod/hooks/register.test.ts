@@ -13,6 +13,9 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing O
   const writes: Written[] = []
   let sessionId = SESSION
   let failNext = 0
+  // While held, a title call waits: it stays in flight across whatever the test does next.
+  let gate: Promise<void> | null = null
+  let open = () => {}
   const models: string[] = []
   const systems: string[] = []
   let transcript: unknown[] = []
@@ -34,15 +37,16 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing O
     return { value: undefined }
   })
   on('session.messages', () => ({ value: transcript }) as never)
-  on('model.complete', (_$, e) => {
+  on('model.complete', async (_$, e) => {
     models.push(typeof e.prompt === 'string' ? e.prompt : '')
+    if (gate) await gate
     systems.push(typeof e.system === 'string' ? e.system : '')
     modelIds.push(e.model)
     if (failNext > 0) { failNext--; throw new Error('model unavailable') }
     if (unanswered) return { value: { isAnswered: false, reason: 'empty-reply', usage: {} } } as never
     return { value: bareText ? label : { isAnswered: true, text: label, usage: {} } } as never
   })
-  return { clock, writes, models, modelIds, systems, setTranscript: (rows: unknown[]) => { transcript = rows }, last: () => writes[writes.length - 1]?.body, setSession: (id: string) => { sessionId = id }, failNext: (n: number) => { failNext = n } }
+  return { clock, writes, models, modelIds, systems, setTranscript: (rows: unknown[]) => { transcript = rows }, last: () => writes[writes.length - 1]?.body, setSession: (id: string) => { sessionId = id }, failNext: (n: number) => { failNext = n }, hold: () => { gate = new Promise((r) => { open = () => { gate = null; r() } }) }, release: () => open() }
 }
 
 test('session.start publishes the project under the claude pid', async ($, on) => {
@@ -375,13 +379,59 @@ for (const [what, opts] of [['off', {}], ['on', HAIKU]] as const) {
   })
 }
 
+test('a title call in flight across a /clear does not hold off the new conversation\'s title', HAIKU, async ($, on) => {
+  const world = engine(on, 'tracing the login loop')
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'fix the login loop' })
+  world.hold()
+  await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
+  await $.session.end({ reason: 'clear', sessionId: 's', resume: {} } as never)
+  await world.clock.advance(1_000)
+  await $.prompt.submit({ text: 'write release notes' })
+  await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)   // held off: a call is running
+  expect(world.models).toHaveLength(1)
+
+  world.release()
+  await world.clock.advance(0)
+
+  expect(world.models).toHaveLength(2)
+  expect(world.models[1]).toContain('write release notes')
+  expect(world.models[1]).not.toContain('fix the login loop')
+  expect(world.last()).toMatchObject({ task: 'tracing the login loop' })
+})
+
+test('a call from before a /clear that fails does not use up the new prompt\'s retry', HAIKU, async ($, on) => {
+  const world = engine(on, 'tracing the login loop')
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'fix the login loop' })
+  world.failNext(2)
+  world.hold()
+  await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
+  await $.session.end({ reason: 'clear', sessionId: 's', resume: {} } as never)
+  await world.clock.advance(1_000)
+  await $.prompt.submit({ text: 'write release notes' })
+  world.release()
+  await world.clock.advance(0)
+  // The old call failed, then the new prompt's own call failed: it still has its one retry.
+  expect(world.models).toHaveLength(2)
+  expect(world.last()).toMatchObject({ task: 'write release notes' })
+
+  await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
+  await world.clock.advance(0)
+
+  expect(world.models).toHaveLength(3)
+  expect(world.last()).toMatchObject({ task: 'tracing the login loop' })
+})
+
 test('session.end marks ended, but a /clear keeps the session alive', async ($, on) => {
   const world = engine(on)
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   const before = world.writes.length
 
   await $.session.end({ reason: 'clear', sessionId: 's', resume: {} } as never)
-  expect(world.writes).toHaveLength(before)
+  // Published at once, with no task, so the strip hides until the next prompt names it.
+  expect(world.writes).toHaveLength(before + 1)
+  expect(world.last()).toMatchObject({ phase: 'idle', task: '', turns: 0, context: -1 })
 
   await $.session.end({ reason: 'other', sessionId: 's', resume: {} } as never)
   expect(world.last()).toMatchObject({ phase: 'ended' })

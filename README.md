@@ -84,10 +84,13 @@ Mod options (Claude Code config menu):
   to Anthropic's Haiku model, through your session's own Claude Code client (the same account and
   API your session already uses), for a better title. Each call sends:
   - the project name (the last part of the session's root path),
+  - the strip's current title (at most 240 characters; before the first Haiku title, that is
+    your first prompt),
   - your last four prompts, each cut to 300 characters,
   - the minutes since your last prompt,
   - Claude's last four messages, each cut to 300 characters, and the tools it used, with the
-    one-line description it gave each.
+    one-line description it gave each (cut to 80 characters). If the transcript cannot be read,
+    Claude's last reply instead, cut to 300 characters.
 
   With it on, one call is made per prompt you send, as soon as Claude has begun to answer (a tool
   call finishes or the turn ends), so it can see what the answer is about. If the task then runs
