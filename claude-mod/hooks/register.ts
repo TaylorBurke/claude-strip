@@ -4,7 +4,7 @@ type Phase = 'idle' | 'working' | 'waiting' | 'ended'
 
 const MAX_RECENT = 4
 const MAX_PROMPT_CHARS = 300
-const MAX_ANSWER_CHARS = 500
+const MAX_ANSWER_CHARS = 300
 // How much of what the assistant has been doing goes to Haiku: its last few messages, each cut.
 const MAX_ACTIVITY = 4
 const MAX_ACTIVITY_CHARS = 300
@@ -25,7 +25,8 @@ const SYSTEM =
   'no trailing punctuation, no preamble.'
 
 // Module state starts over on a hot reload; session.start refills it.
-let useHaiku = true
+// Haiku titles are opt-in: nothing is sent unless the user turned the option on.
+let useHaiku = false
 let file = ''
 let pid = 0
 // The session's id, so the strip can be tied to the window another tool shows for the same
@@ -40,6 +41,8 @@ let turns = 0
 let recent: string[] = []
 let lastAnswer = ''
 let isSummarizing = false
+// Bumped by a /clear, so a title call still in flight from before it is dropped.
+let conversation = 0
 // Until Haiku has written one, the title is the prompt, cut. Haiku is asked once per user prompt,
 // as soon as the assistant has started to respond (a tool call finishes or the turn ends), so it
 // can see what the answer is about. Past `longTaskAfterMs` since the prompt, the task has run
@@ -111,6 +114,7 @@ async function summarize($: EngineInterface): Promise<void> {
   if (!file || !useHaiku || isSummarizing || recent.length === 0) return
   isSummarizing = true
   const before = lastSummaryAt
+  const asked = conversation
   try {
     const now = await $.clock.now()
     lastSummaryAt = now
@@ -127,16 +131,20 @@ async function summarize($: EngineInterface): Promise<void> {
     const text = typeof reply === 'string' ? reply : r.isAnswered ? r.text : ''
     // Wrapping quotes and a trailing full stop go; dots inside (file names) stay.
     const label = squash(text.replace(/^["'\s]+|["'.\s]+$/g, '').replace(/"/g, ''), MAX_TASK_CHARS)
-    if (label) task = label
+    if (label && asked === conversation) task = label
   } catch {
     // A failed call must not cost the prompt its title: let the next event try once more.
-    if (before < promptAt && retriedFor !== promptAt) {
+    // A call from before a /clear has no prompt left to retry for.
+    if (asked === conversation && before < promptAt && retriedFor !== promptAt) {
       retriedFor = promptAt
       lastSummaryAt = before
     }
   } finally {
     isSummarizing = false
   }
+  // Begun before a /clear: its answer was dropped, and while it ran it held off the new
+  // conversation's own title, so ask for that now.
+  if (asked !== conversation) return refreshIfDue($)
   await publish($)
 }
 
@@ -157,7 +165,8 @@ async function refreshIfDue($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = (on, options) => {
-  useHaiku = options.useHaiku !== false
+  // A new key (it was useHaiku, on by default): a value saved under the old one never opts anyone in.
+  useHaiku = options.haikuTitles === true
   const every = Number(options.summarizeEveryMinutes)
   summaryEveryMs = Math.max(0.5, every > 0 ? every : 2) * 60_000
   const after = Number(options.longTaskAfterMinutes)
@@ -228,6 +237,21 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'clear') {
       phase = 'ended'
+      await publish($)
+    } else {
+      // A /clear starts a new conversation in the same process. Its strip hides, as a new
+      // session's does, until the next prompt names it.
+      conversation += 1
+      task = ''
+      recent = []
+      lastAnswer = ''
+      promptAt = 0
+      lastSummaryAt = -1
+      retriedFor = -1
+      phase = 'idle'
+      running = 0
+      turns = 0
+      contextPct = -1
       await publish($)
     }
     return next(e)

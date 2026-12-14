@@ -79,20 +79,29 @@ only adds itself to the plugin list in `shell.json` when you enable it.
 
 Mod options (Claude Code config menu):
 
-- **Summarize the task with Haiku** (default on). For every prompt you send, one Haiku call
-  through your session's own client writes the title as soon as Claude has begun to answer (a
-  tool call finishes or the turn ends), so it can see what the answer is about. If the task then
-  runs long (more than 3 minutes since your prompt), the title is rewritten every 2 minutes as
-  the work changes gears. It is checked only when a tool call or a turn finishes, so an idle
-  session is left alone. The title leads with what Claude is doing now and, when that is a part
-  of something bigger, ends with the bigger task in brackets, e.g. `disabling failing tests until
-  code changes land (updating testing policy for native-cards)`. It sends the project name, the
-  last four prompts (each cut to 300 characters), the minutes since your last prompt, and what
-  Claude has been doing: its last four messages (300 characters each) and the tools it used,
-  with the one-line description it gave each. One call costs about $0.001. Off: the title is the
-  first prompt, truncated.
+- **Summarize the task with Haiku** (default **off**). Off, the title is your first prompt,
+  truncated, and the mod makes no model call. Turn it on in the config menu to send session text
+  to Anthropic's Haiku model, through your session's own Claude Code client (the same account and
+  API your session already uses), for a better title. Each call sends:
+  - the project name (the last part of the session's root path),
+  - the strip's current title (at most 240 characters; before the first Haiku title, that is
+    your first prompt),
+  - your last four prompts, each cut to 300 characters,
+  - the minutes since your last prompt,
+  - Claude's last four messages, each cut to 300 characters, and the tools it used, with the
+    one-line description it gave each (cut to 80 characters). If the transcript cannot be read,
+    Claude's last reply instead, cut to 300 characters.
+
+  With it on, one call is made per prompt you send, as soon as Claude has begun to answer (a tool
+  call finishes or the turn ends), so it can see what the answer is about. If the task then runs
+  long (more than 3 minutes since your prompt), the title is rewritten every 2 minutes as the work
+  changes gears. It is checked only when a tool call or a turn finishes, so an idle session is
+  left alone. The title leads with what Claude is doing now and, when that is a part of something
+  bigger, ends with the bigger task in brackets, e.g. `disabling failing tests until code changes
+  land (updating testing policy for native-cards)`. One call costs about $0.001. Before mod 0.4.0
+  this option was on by default; an install that never changed it is now off.
 - **A long task starts after N minutes** (default 3) and **Re-summarize a long task every N
-  minutes** (default 2).
+  minutes** (default 2). Used only with Haiku titles on.
 
 The strip's text size is taken from each window's terminal config, so it always
 matches the session text. Its height follows Omarchy's system font setting
@@ -168,7 +177,7 @@ Plugins run unsandboxed with your user permissions, so for transparency:
   A drag leaves a short-lived `drag-*.pending` marker there so a window is
   re-tiled if the drag is interrupted, and the install prompt touches
   `$XDG_STATE_HOME/claude-strip/mod-prompted` to ask at most weekly.
-- **Network:** none from the plugin. The mod's optional Haiku call goes through
+- **Network:** none from the plugin. The mod's Haiku call, off unless you turn it on, goes through
   Claude Code's own client, like any other turn.
 - **No root, no installers, no second Quickshell process.**
 - **Removal:** disable or remove the plugin and the strips disappear at once;
