@@ -25,7 +25,8 @@ const SYSTEM =
   'no trailing punctuation, no preamble.'
 
 // Module state starts over on a hot reload; session.start refills it.
-let useHaiku = true
+// Haiku titles are opt-in: nothing is sent unless the user turned the option on.
+let useHaiku = false
 let file = ''
 let pid = 0
 // The session's id, so the strip can be tied to the window another tool shows for the same
@@ -157,7 +158,7 @@ async function refreshIfDue($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = (on, options) => {
-  useHaiku = options.useHaiku !== false
+  useHaiku = options.useHaiku === true
   const every = Number(options.summarizeEveryMinutes)
   summaryEveryMs = Math.max(0.5, every > 0 ? every : 2) * 60_000
   const after = Number(options.longTaskAfterMinutes)
