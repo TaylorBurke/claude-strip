@@ -37,6 +37,15 @@ TERMINAL_CONFIGS = {
 DEFAULT_FONT_PT = 10.0
 
 
+def ws_key(ws):
+    """A workspace's identity in Hyprland's JSON, or None if it has none.
+
+    Keyed by name: Hyprland 0.57 dropped `id` from special workspaces, and a
+    monitor with no special workspace shown reports an empty name.
+    """
+    return (ws or {}).get("name") or None
+
+
 def hypr(what):
     return json.loads(subprocess.check_output(["hyprctl", what, "-j"], timeout=3))
 
@@ -161,12 +170,14 @@ def floaters_above(win, clients):
     among floating windows the more recently focused is on top (lower focusHistoryID).
     """
     rects = []
+    if ws_key(win.get("workspace")) is None:
+        return rects
     for c in clients:
         if c["address"] == win["address"] or not c.get("floating"):
             continue
         if not c.get("mapped") or c.get("hidden"):
             continue
-        if c["workspace"]["id"] != win["workspace"]["id"]:
+        if ws_key(c.get("workspace")) != ws_key(win.get("workspace")):
             continue
         if win.get("floating") and c.get("focusHistoryID", 0) > win.get("focusHistoryID", 0):
             continue
@@ -185,10 +196,9 @@ def main():
     monitors = {m["id"]: m for m in hypr("monitors")}
     visible = set()
     for m in monitors.values():
-        visible.add(m["activeWorkspace"]["id"])
-        special = m.get("specialWorkspace", {}).get("id", 0)
-        if special:
-            visible.add(special)
+        for ws in (m.get("activeWorkspace"), m.get("specialWorkspace")):
+            if ws_key(ws):
+                visible.add(ws_key(ws))
     clients_by_pid = {c["pid"]: c for c in clients if c.get("mapped") and not c.get("hidden")}
 
     map_installed = shutil.which("roundhouse") is not None
@@ -210,7 +220,7 @@ def main():
             continue
         win = window_for(pid, clients_by_pid)
         mon = monitors.get(win["monitor"]) if win else None
-        if not win or not mon or win["workspace"]["id"] not in visible:
+        if not win or not mon or ws_key(win.get("workspace")) not in visible:
             continue
         sid = roundhouse_sid(s.get("sessionId"))
         available, lit = map_state(map_installed, sid, map_shown)

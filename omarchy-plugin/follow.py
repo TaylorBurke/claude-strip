@@ -43,6 +43,15 @@ def request(command):
     return b"".join(chunks).decode()
 
 
+def ws_key(ws):
+    """A workspace's identity in Hyprland's JSON, or None if it has none.
+
+    Keyed by name: Hyprland 0.57 dropped `id` from special workspaces, and a
+    monitor with no special workspace shown reports an empty name.
+    """
+    return (ws or {}).get("name") or None
+
+
 def hypr(what):
     return json.loads(request(f"j/{what}"))
 
@@ -56,7 +65,7 @@ def window_at(clients, x, y, skip, workspaces):
     for c in clients:
         if c["address"] == skip or c.get("floating") or not c.get("mapped") or c.get("hidden"):
             continue
-        if c["workspace"]["id"] not in workspaces:
+        if ws_key(c.get("workspace")) not in workspaces:
             continue
         left, top = c["at"]
         width, height = c["size"]
@@ -140,7 +149,7 @@ def retile(address):
     cursor = hypr("cursorpos")
     clients = hypr("clients")
     me = next((c for c in clients if c["address"] == address), None)
-    target = window_at(clients, cursor["x"], cursor["y"], address, {me["workspace"]["id"]}) if me else None
+    target = window_at(clients, cursor["x"], cursor["y"], address, {ws_key(me.get("workspace"))} - {None}) if me else None
     if target:
         # New tiles split the focused window, so focus the drop target first. Focusing
         # warps the cursor to that window's centre; put it back afterwards.
