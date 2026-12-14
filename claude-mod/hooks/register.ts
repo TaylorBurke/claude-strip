@@ -41,6 +41,8 @@ let turns = 0
 let recent: string[] = []
 let lastAnswer = ''
 let isSummarizing = false
+// Bumped by a /clear, so a title call still in flight from before it is dropped.
+let conversation = 0
 // Until Haiku has written one, the title is the prompt, cut. Haiku is asked once per user prompt,
 // as soon as the assistant has started to respond (a tool call finishes or the turn ends), so it
 // can see what the answer is about. Past `longTaskAfterMs` since the prompt, the task has run
@@ -112,6 +114,7 @@ async function summarize($: EngineInterface): Promise<void> {
   if (!file || !useHaiku || isSummarizing || recent.length === 0) return
   isSummarizing = true
   const before = lastSummaryAt
+  const asked = conversation
   try {
     const now = await $.clock.now()
     lastSummaryAt = now
@@ -128,7 +131,7 @@ async function summarize($: EngineInterface): Promise<void> {
     const text = typeof reply === 'string' ? reply : r.isAnswered ? r.text : ''
     // Wrapping quotes and a trailing full stop go; dots inside (file names) stay.
     const label = squash(text.replace(/^["'\s]+|["'.\s]+$/g, '').replace(/"/g, ''), MAX_TASK_CHARS)
-    if (label) task = label
+    if (label && asked === conversation) task = label
   } catch {
     // A failed call must not cost the prompt its title: let the next event try once more.
     if (before < promptAt && retriedFor !== promptAt) {
@@ -158,7 +161,8 @@ async function refreshIfDue($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = (on, options) => {
-  useHaiku = options.useHaiku === true
+  // A new key (it was useHaiku, on by default): a value saved under the old one never opts anyone in.
+  useHaiku = options.haikuTitles === true
   const every = Number(options.summarizeEveryMinutes)
   summaryEveryMs = Math.max(0.5, every > 0 ? every : 2) * 60_000
   const after = Number(options.longTaskAfterMinutes)
@@ -230,6 +234,15 @@ export const register: Register = (on, options) => {
     if (e.reason !== 'clear') {
       phase = 'ended'
       await publish($)
+    } else {
+      // A /clear starts a new conversation in the same process: the next prompt names it.
+      conversation += 1
+      task = ''
+      recent = []
+      lastAnswer = ''
+      promptAt = 0
+      lastSummaryAt = -1
+      retriedFor = -1
     }
     return next(e)
   })

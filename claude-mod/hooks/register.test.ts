@@ -6,7 +6,7 @@ const PID = 4242
 const FILE = `/run/user/1000/claude-strip/${PID}.json`
 const SESSION = '520a9593-0cb7-48dc-97da-2d7724564449'
 // Haiku titles are opt-in; the tests about them turn the option on.
-const HAIKU = { options: { useHaiku: true } }
+const HAIKU = { options: { haikuTitles: true } }
 
 // Stand-ins for the engine's own nouns, so the mod runs against what it would see.
 function engine(on: Parameters<Parameters<typeof test>[1]>[1], label = 'fixing OTA asset paths', bareText = false, unanswered = false, env: Record<string, string> = { XDG_RUNTIME_DIR: '/run/user/1000' }) {
@@ -332,7 +332,7 @@ test('Haiku titles are off unless the user turns them on: no options, no model c
   expect(world.last()).toMatchObject({ task: 'ota paths are broken' })
 })
 
-test('with useHaiku off no model call is made', { options: { useHaiku: false } }, async ($, on) => {
+test('with Haiku titles off no model call is made', { options: { haikuTitles: false } }, async ($, on) => {
   const world = engine(on)
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'ota paths are broken' })
@@ -341,6 +341,39 @@ test('with useHaiku off no model call is made', { options: { useHaiku: false } }
   expect(world.models).toHaveLength(0)
   expect(world.last()).toMatchObject({ task: 'ota paths are broken' })
 })
+
+test('the old key useHaiku no longer turns titles on', { options: { useHaiku: true } }, async ($, on) => {
+  const world = engine(on)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'go' })
+  await $.turn.complete({ reason: 'answer' } as never)
+
+  expect(world.models).toHaveLength(0)
+})
+
+for (const [what, opts] of [['off', {}], ['on', HAIKU]] as const) {
+  test(`after a /clear the next prompt names the task (Haiku titles ${what})`, opts, async ($, on) => {
+    const world = engine(on, 'tracing the login loop')
+    await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+    await $.prompt.submit({ text: 'fix the login loop' })
+    // The turn's title call is still in flight when the /clear arrives; it must not land after it.
+    await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
+
+    await $.session.end({ reason: 'clear', sessionId: 's', resume: {} } as never)
+    await world.clock.advance(1_000)
+    await $.prompt.submit({ text: 'write release notes' })
+
+    expect(world.last()).toMatchObject({ task: 'write release notes' })
+    await world.clock.advance(0)
+    expect(world.last()).toMatchObject({ task: 'write release notes' })
+    if (what === 'on') {
+      await $.turn.complete({ reason: 'answer', answer: 'ok' } as never)
+      await world.clock.advance(0)
+      expect(world.models).toHaveLength(2)
+      expect(world.models[1]).not.toContain('fix the login loop')
+    }
+  })
+}
 
 test('session.end marks ended, but a /clear keeps the session alive', async ($, on) => {
   const world = engine(on)
